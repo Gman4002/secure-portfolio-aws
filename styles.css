@@ -270,6 +270,11 @@ body.lightbox-open { overflow: hidden; }
   padding: 24px; box-shadow: var(--shadow);
 }
 .edu-item p { margin: 8px 0 0; }
+/* School name on the left, school icon on the right */
+.edu-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.edu-title { min-width: 0; }
+.edu-head h3 { margin: 0; }
+.edu-logo { flex: none; width: 48px; height: 48px; border-radius: 10px; object-fit: cover; }
 .edu-item .meta { margin-top: 4px; }
 .honor { color: var(--accent); font-weight: 700; }
 
