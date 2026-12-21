@@ -1,0 +1,40 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Public TLS certificate for the portfolio's custom domain, used by the CloudFront distribution in
+  site.yaml. Must be deployed in us-east-1 (CloudFront only accepts certificates from there).
+  DNS for the domain is hosted at Cloudflare, so the validation records are added there by hand.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    arch: "ACM (us-east-1) cert for apex + www; DNS validation via CNAMEs added manually at Cloudflare (DNS only)"
+    must:
+      - "stack region is us-east-1"
+      - "validation CNAMEs stay in Cloudflare DNS, or ACM cannot renew the certificate"
+    ref: ["README.md", "site.yaml"]
+
+Parameters:
+  DomainName:
+    Type: String
+    Default: gianlucadecristofaro.com
+    AllowedPattern: "^[a-z0-9-]+(\\.[a-z0-9-]+)+$"
+    Description: Apex domain; www.<domain> is added as a second name on the certificate.
+
+Resources:
+  SiteCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: "free auto-renewing TLS cert for the custom domain on CloudFront"
+        must: ["ValidationMethod stays DNS (auto-renews while the CNAMEs exist)"]
+    Properties:
+      DomainName: !Ref DomainName
+      SubjectAlternativeNames:
+        - !Sub "www.${DomainName}"
+      ValidationMethod: DNS
+      KeyAlgorithm: RSA_2048
+
+Outputs:
+  CertificateArn:
+    Value: !Ref SiteCertificate

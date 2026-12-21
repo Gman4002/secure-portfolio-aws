@@ -34,8 +34,22 @@ Parameters:
       Leave empty to create the GitHub OIDC provider. If the account already has one for
       token.actions.githubusercontent.com (only one is allowed per account), paste its ARN here.
 
+  CustomDomain:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([a-z0-9-]+(\\.[a-z0-9-]+)+)?$"
+    Description: >-
+      Optional apex domain (e.g. example.com). Served with www.<domain> as a second alias.
+      Needs CertificateArn. DNS for it is managed outside AWS (Cloudflare), pointing both names at the distribution.
+  CertificateArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^(arn:aws:acm:us-east-1:[0-9]{12}:certificate/[a-f0-9-]+)?$"
+    Description: ACM certificate in us-east-1 covering CustomDomain and www.CustomDomain (see certificate.yaml).
+
 Conditions:
   CreateOidcProvider: !Equals [!Ref ExistingOidcProviderArn, ""]
+  HasCustomDomain: !Not [!Equals [!Ref CustomDomain, ""]]
 
 Resources:
   SiteBucket:
@@ -184,10 +198,20 @@ Resources:
     Metadata:
       com.aws.cloudformation.Context:
         why: "HTTPS CDN in front of the bucket. PriceClass_100 = cheapest (NA/EU edges). managed CachingOptimized policy; files set their own Cache-Control on upload"
-        must: ["ViewerProtocolPolicy stays redirect-to-https"]
+        must: ["ViewerProtocolPolicy stays redirect-to-https", "custom-domain cert must be in us-east-1; TLS 1.2+ only"]
     Properties:
       DistributionConfig:
         Enabled: true
+        Aliases: !If
+          - HasCustomDomain
+          - [!Ref CustomDomain, !Sub "www.${CustomDomain}"]
+          - !Ref AWS::NoValue
+        ViewerCertificate: !If
+          - HasCustomDomain
+          - AcmCertificateArn: !Ref CertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - CloudFrontDefaultCertificate: true
         Comment: Portfolio site
         DefaultRootObject: index.html
         HttpVersion: http2and3
@@ -266,7 +290,9 @@ Resources:
 
 Outputs:
   SiteUrl:
-    Value: !Sub "https://${Distribution.DomainName}"
+    Value: !If [HasCustomDomain, !Sub "https://${CustomDomain}", !Sub "https://${Distribution.DomainName}"]
+  CloudFrontDomain:
+    Value: !GetAtt Distribution.DomainName
   BucketName:
     Value: !Ref SiteBucket
   DistributionId:

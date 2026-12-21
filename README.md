@@ -2,7 +2,7 @@
 
 My personal portfolio site (cloud engineering and cybersecurity), deployed on AWS entirely as code.
 
-**Live:** https://d2e1lhprkeb4gv.cloudfront.net
+**Live:** https://gianlucadecristofaro.com
 
 > I designed this site and directed every decision: what it says, how it looks, the AWS architecture and
 > the security choices. I used [Claude Code](https://claude.com/claude-code) as an assistant to write and
@@ -24,6 +24,9 @@ GitHub Actions --(OIDC, short-lived credentials)--> deploy role --> S3 upload + 
   only one repository's `main` branch (matched by its immutable owner and repo IDs) and can only write to
   this bucket and clear this distribution's cache.
 - **Infrastructure as code.** Everything above is one CloudFormation template: [`infra/site.yaml`](infra/site.yaml).
+- **Custom domain.** `gianlucadecristofaro.com` uses a free, auto-renewing AWS Certificate Manager certificate
+  ([`infra/certificate.yaml`](infra/certificate.yaml), us-east-1, TLS 1.2+). The domain is registered at Cloudflare, whose DNS
+  points it at CloudFront (DNS only, not proxied).
 
 A second copy runs on Azure Static Web Apps ([`infra/azure/site.bicep`](infra/azure/site.bicep)) with the same
 headers from [`staticwebapp.config.json`](staticwebapp.config.json), deployed the same way through a managed
@@ -40,6 +43,7 @@ identity with OIDC. It was the interim host while the AWS account was being veri
 | `game/` | Sir Alden's Quest, a canvas platformer |
 | `scripts/stage-site.sh` | Copies only the public files into `_site/` for publishing |
 | `infra/site.yaml` | AWS: S3, CloudFront, security headers, OIDC deploy role (CloudFormation) |
+| `infra/certificate.yaml` | AWS: TLS certificate for the custom domain (CloudFormation, us-east-1) |
 | `infra/azure/site.bicep` | Azure: Static Web App and OIDC deploy identity (Bicep) |
 | `.github/workflows/` | Deploy on every push to `main` (AWS and Azure) |
 
