@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; upgrade-insecure-requests">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sir Alden's Quest | Gianluca DeCristofaro</title>
+<meta name="description" content="Sir Alden's Quest: a small 2D side-scrolling platformer built with JavaScript and HTML canvas.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230e7490'/><text x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-family='Helvetica,Arial,sans-serif' font-weight='700' font-size='28' fill='white'>GD</text></svg>">
+<link rel="stylesheet" href="game.css?v=1">
+</head>
+<body>
+<a class="back" href="../">&larr; Back to portfolio</a>
+<p id="rotateHint">Tip: turn your phone sideways for a bigger view.</p>
+<div id="wrap">
+  <canvas id="game" width="800" height="400"></canvas>
+  <div id="hudLevelName"></div>
+  <button type="button" id="pauseBtn" class="hidden" aria-label="Pause" title="Pause (P)">&#10074;&#10074;</button>
+
+  <div id="titleScreen" class="overlay">
+    <h1>Sir Alden's Quest</h1>
+    <div class="sub">A knight's tale. Leap onto your foes or draw your sword, journey through
+    four corners of the realm to recover the lost relics, then storm the castle and claim the throne.</div>
+    <div class="keys">
+      <div class="key"><b>&larr; &rarr;</b> Move</div>
+      <div class="key"><b>Space</b> Jump</div>
+      <div class="key"><b>X</b> Swing Sword</div>
+      <div class="key"><b>H</b> Highlight Enemies</div>
+      <div class="key"><b>P</b> Pause</div>
+    </div>
+    <button id="startBtn">Choose Your Path</button>
+  </div>
+
+  <div id="levelSelect" class="overlay hidden">
+    <h2>Choose Your Path</h2>
+    <div id="levelGrid"></div>
+    <div class="sub sub-tight">Relics Found: <span id="mapRelics">0</span>/4 &nbsp;|&nbsp; Total Score: <span id="mapTotalScore">0</span></div>
+  </div>
+
+  <div id="pauseScreen" class="overlay hidden">
+    <h2>Paused</h2>
+    <div class="sub">Press P or Esc to resume.</div>
+    <div>
+      <button id="resumeBtn">Resume</button>
+      <button id="restartBtn">Restart Level</button>
+      <button id="pauseMapBtn">World Map</button>
+    </div>
+  </div>
+
+  <div id="endScreen" class="overlay hidden">
+    <h1 id="endTitle">Victory!</h1>
+    <div class="sub" id="endSub"></div>
+    <div class="stat-row">
+      <div id="endCoins">Coins: 0</div>
+      <div id="endScore">Score: 0</div>
+    </div>
+    <div>
+      <button id="nextBtn">Next World</button>
+      <button id="retryBtn">Retry</button>
+      <button id="mapBtn">World Map</button>
+    </div>
+  </div>
+</div>
+
+<div id="touch" aria-hidden="true">
+  <div class="pad">
+    <button type="button" data-key="ArrowLeft">&larr;</button>
+    <button type="button" data-key="ArrowRight">&rarr;</button>
+  </div>
+  <button type="button" id="highlightBtn" class="toggle on" title="Highlight enemies">&#128065;</button>
+  <div class="pad">
+    <button type="button" data-key="KeyX">&#9876;</button>
+    <button type="button" data-key="Space">&uarr;</button>
+  </div>
+</div>
+
+<script src="game.js?v=1"></script>
+</body>
+</html>

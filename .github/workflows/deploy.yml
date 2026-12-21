@@ -1,0 +1,52 @@
+name: Deploy site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Only one deploy at a time; a newer push waits for the running one.
+concurrency:
+  group: deploy-site
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # lets the job request a GitHub OIDC token to assume the AWS role
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Skipped if the CloudFront stack's repo variables are not set.
+    if: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' }}
+    # No `environment:` here: it would change the OIDC subject the AWS role trusts.
+    env:
+      AWS_REGION: us-east-2
+      BUCKET: ${{ vars.SITE_BUCKET }}
+      DISTRIBUTION_ID: ${{ vars.DISTRIBUTION_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get short-lived AWS credentials (OIDC, no stored keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Stage only the public site files
+        run: sh scripts/stage-site.sh
+
+      - name: Upload to S3
+        run: |
+          # Assets: cache for a day (CSS/JS links carry ?v= numbers to force updates).
+          # staticwebapp.config.json is Azure-only (headers there come from CloudFront instead).
+          aws s3 sync _site "s3://$BUCKET" --delete --exclude "*.html" --exclude "staticwebapp.config.json" \
+            --cache-control "public, max-age=86400"
+          # Pages: always revalidate so new content shows up right away.
+          aws s3 sync _site "s3://$BUCKET" --delete --exclude "*" --include "*.html" \
+            --cache-control "no-cache"
+
+      - name: Clear the CloudFront cache
+        run: |
+          aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*" \
+            --query 'Invalidation.Id' --output text

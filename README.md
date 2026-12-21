@@ -1,0 +1,58 @@
+# Secure Portfolio on AWS
+
+My personal portfolio site (cloud engineering and cybersecurity), deployed on AWS entirely as code.
+
+**Live:** https://d2e1lhprkeb4gv.cloudfront.net
+
+> I designed this site and directed every decision: what it says, how it looks, the AWS architecture and
+> the security choices. I used [Claude Code](https://claude.com/claude-code) as an assistant to write and
+> deploy the code, and reviewed the changes.
+
+## Architecture
+
+```
+visitor --HTTPS--> CloudFront --(Origin Access Control)--> private S3 bucket
+GitHub Actions --(OIDC, short-lived credentials)--> deploy role --> S3 upload + cache clear
+```
+
+- **Private bucket.** All public access is blocked; only this CloudFront distribution can read it (Origin
+  Access Control), and any non-HTTPS request is denied. Files are encrypted at rest and versioned.
+- **Security headers** on every response, set by CloudFront: a strict Content Security Policy (no inline
+  scripts or styles, no outside sources), HSTS, `X-Frame-Options: DENY`, `nosniff`, a referrer policy and
+  a permissions policy. That is why the pages have no inline `<script>` or `<style>`.
+- **No stored AWS keys.** GitHub Actions gets temporary credentials through OIDC. The deploy role trusts
+  only one repository's `main` branch (matched by its immutable owner and repo IDs) and can only write to
+  this bucket and clear this distribution's cache.
+- **Infrastructure as code.** Everything above is one CloudFormation template: [`infra/site.yaml`](infra/site.yaml).
+
+A second copy runs on Azure Static Web Apps ([`infra/azure/site.bicep`](infra/azure/site.bicep)) with the same
+headers from [`staticwebapp.config.json`](staticwebapp.config.json), deployed the same way through a managed
+identity with OIDC. It was the interim host while the AWS account was being verified.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `index.html` | All page content |
+| `styles.css` | Layout, colors, light/dark themes |
+| `main.js` | Email link, theme toggle, footer year, image viewer |
+| `theme.js` | Applies the saved light/dark theme before the page paints |
+| `game/` | Sir Alden's Quest, a canvas platformer |
+| `scripts/stage-site.sh` | Copies only the public files into `_site/` for publishing |
+| `infra/site.yaml` | AWS: S3, CloudFront, security headers, OIDC deploy role (CloudFormation) |
+| `infra/azure/site.bicep` | Azure: Static Web App and OIDC deploy identity (Bicep) |
+| `.github/workflows/` | Deploy on every push to `main` (AWS and Azure) |
+
+## Run locally
+
+```bash
+python3 -m http.server 8080
+```
+
+Then open http://localhost:8080.
+
+## About this repository
+
+This is a public copy of the site's source, kept in sync with my private working repository, which is
+where deployments run from. The workflows here are disabled. A few photos from the "Security Camera
+System Deployment" project are left out of this copy; they are on the live site.
