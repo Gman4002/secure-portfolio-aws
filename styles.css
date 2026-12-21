@@ -93,6 +93,10 @@ h1, h2, h3 { line-height: 1.2; margin: 0; }
   display: grid; place-items: center; font-size: 14px;
 }
 .brand:hover { color: var(--on-accent); background: var(--accent-strong); }
+/* Photo avatar in place of the GD initials */
+.brand--photo { background: none; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 2px var(--accent); }
+.brand--photo:hover { background: none; box-shadow: 0 0 0 2px var(--accent-strong); }
+.brand--photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
 .nav-links { display: flex; gap: 4px; list-style: none; margin: 0 0 0 auto; padding: 0; }
 .nav-links a {
