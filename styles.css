@@ -275,6 +275,11 @@ body.lightbox-open { overflow: hidden; }
 .edu-title { min-width: 0; }
 .edu-head h3 { margin: 0; }
 .edu-logo { flex: none; width: 48px; height: 48px; border-radius: 10px; object-fit: cover; }
+/* Employer icons: same slot as the school icons, on a white tile so transparent or dark logos stay visible in dark mode */
+.job-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.job-title { min-width: 0; }
+.org-logo { flex: none; width: 48px; height: 48px; border-radius: 10px; object-fit: cover; border: 1px solid var(--border); box-sizing: border-box; }
+.org-logo--tile { background: #fff; object-fit: contain; padding: 2px; }
 .edu-item .meta { margin-top: 4px; }
 .honor { color: var(--accent); font-weight: 700; }
 
