@@ -135,6 +135,14 @@ h3 { font-size: 19px; }
 
 /* ---------- Hero ---------- */
 .hero { padding: 88px 0 72px; }
+/* Photo on the right on wide screens, above the name on phones (order set below). */
+.hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 48px; align-items: center; }
+.hero-text { grid-column: 1; grid-row: 1; min-width: 0; }
+.hero-photo {
+  grid-column: 2; grid-row: 1;
+  width: 180px; height: 180px; border-radius: 50%; object-fit: cover; display: block;
+  box-shadow: 0 0 0 4px var(--bg), 0 0 0 7px var(--accent), 0 12px 30px rgba(0, 0, 0, 0.18);
+}
 .eyebrow {
   display: inline-block; margin: 0 0 16px;
   font-size: 13px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
@@ -289,6 +297,9 @@ body.lightbox-open { overflow: hidden; }
   .meta span + span::before { content: none; }
   section { padding: 44px 0; }
   .hero { padding: 56px 0 48px; }
+  .hero-grid { grid-template-columns: 1fr; gap: 24px; }
+  .hero-photo { grid-column: 1; grid-row: 1; width: 112px; height: 112px; }
+  .hero-text { grid-row: 2; }
   .lede { font-size: 18px; }
   body { font-size: 16px; }
 }
