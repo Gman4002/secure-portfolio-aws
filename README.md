@@ -29,7 +29,12 @@ GitHub Actions --(OIDC, short-lived credentials)--> deploy role --> S3 upload + 
   points it at CloudFront (DNS only, not proxied).
 - **Access logs.** CloudFront request logs (standard logging v2) go to a private, encrypted S3 bucket
   ([`infra/logging.yaml`](infra/logging.yaml), us-east-1). Only needed fields are kept (no cookies), logs
-  are filed by date for Athena, and S3 deletes them after 90 days because they contain visitor IPs.
+  are filed by date, and S3 deletes them after 90 days because they contain visitor IPs. An Athena table
+  (partition projection, no crawler) and saved queries show top pages and scanner probes for pennies.
+- **Firewall: evaluated, not deployed.** [`infra/waf.yaml`](infra/waf.yaml) is an AWS WAF web ACL (per-IP rate
+  limit, scanner-probe block) that was deployed and tested, then removed: a read-only static site has
+  nothing for it to protect, CloudFront's free tier and Shield Standard already cover floods, and it
+  would cost more per month than the rest of the site.
 
 A second copy runs on Azure Static Web Apps ([`infra/azure/site.bicep`](infra/azure/site.bicep)) with the same
 headers from [`staticwebapp.config.json`](staticwebapp.config.json), deployed the same way through a managed
@@ -47,7 +52,8 @@ identity with OIDC. It was the interim host while the AWS account was being veri
 | `scripts/stage-site.sh` | Copies only the public files into `_site/` for publishing |
 | `infra/site.yaml` | AWS: S3, CloudFront, security headers, OIDC deploy role (CloudFormation) |
 | `infra/certificate.yaml` | AWS: TLS certificate for the custom domain (CloudFormation, us-east-1) |
-| `infra/logging.yaml` | AWS: CloudFront access logs to a private S3 bucket (CloudFormation, us-east-1) |
+| `infra/logging.yaml` | AWS: CloudFront access logs to a private S3 bucket, plus an Athena table (CloudFormation, us-east-1) |
+| `infra/waf.yaml` | AWS: WAF web ACL, evaluated and not deployed (CloudFormation, us-east-1) |
 | `infra/azure/site.bicep` | Azure: Static Web App and OIDC deploy identity (Bicep) |
 | `.github/workflows/` | Deploy on every push to `main` (AWS and Azure) |
 

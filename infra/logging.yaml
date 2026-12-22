@@ -141,6 +141,216 @@ Resources:
         - sc-bytes
         - time-taken
 
+  # ---------- Athena: query the logs with SQL ----------
+
+  AthenaResultsBucket:
+    Type: AWS::S3::Bucket
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: "Athena query results (can include IPs); private, encrypted, deleted after a week"
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireResults
+            Status: Enabled
+            ExpirationInDays: 7
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  AthenaResultsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref AthenaResultsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt AthenaResultsBucket.Arn
+              - !Sub "${AthenaResultsBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  AthenaWorkGroup:
+    Type: AWS::Athena::WorkGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: "forces results into the private bucket; per-query scan cap is a cost guard ($5/TB, so 1 GB is ~$0.005)"
+    Properties:
+      Name: !Sub "${AWS::StackName}"
+      Description: Queries over the portfolio's CloudFront access logs
+      RecursiveDeleteOption: true
+      WorkGroupConfiguration:
+        EnforceWorkGroupConfiguration: true
+        PublishCloudWatchMetricsEnabled: true
+        BytesScannedCutoffPerQuery: 1073741824
+        ResultConfiguration:
+          OutputLocation: !Sub "s3://${AthenaResultsBucket}/"
+          EncryptionConfiguration:
+            EncryptionOption: SSE_S3
+
+  LogDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: portfolio_logs
+        Description: CloudFront access logs for the portfolio site
+
+  AccessLogTable:
+    Type: AWS::Glue::Table
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: "partition projection: Athena computes the date folders itself, so no crawler or MSCK REPAIR; filter on year/month/day to scan less"
+        must: ["columns match LogDelivery RecordFields", "storage.location.template matches the delivery's S3 path"]
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref LogDatabase
+      TableInput:
+        Name: cloudfront_access
+        Description: One row per request to the portfolio site
+        TableType: EXTERNAL_TABLE
+        Parameters:
+          classification: json
+          projection.enabled: "true"
+          projection.year.type: integer
+          projection.year.range: "2026,2040"
+          projection.month.type: integer
+          projection.month.range: "1,12"
+          projection.month.digits: "2"
+          projection.day.type: integer
+          projection.day.range: "1,31"
+          projection.day.digits: "2"
+          projection.hour.type: integer
+          projection.hour.range: "0,23"
+          projection.hour.digits: "2"
+          storage.location.template: !Sub "s3://${LogBucket}/AWSLogs/aws-account-id=${AWS::AccountId}/CloudFront/DistributionId=${DistributionId}/year=${!year}/month=${!month}/day=${!day}/hour=${!hour}/"
+        PartitionKeys:
+          - { Name: year, Type: string }
+          - { Name: month, Type: string }
+          - { Name: day, Type: string }
+          - { Name: hour, Type: string }
+        StorageDescriptor:
+          Location: !Sub "s3://${LogBucket}/AWSLogs/aws-account-id=${AWS::AccountId}/CloudFront/DistributionId=${DistributionId}/"
+          InputFormat: org.apache.hadoop.mapred.TextInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat
+          SerdeInfo:
+            SerializationLibrary: org.openx.data.jsonserde.JsonSerDe
+            Parameters:
+              # Glue column names can't contain "-" or "()", so map them to the JSON keys.
+              mapping.log_date: date
+              mapping.log_time: time
+              mapping.client_ip: c-ip
+              mapping.country: c-country
+              mapping.method: cs-method
+              mapping.host: cs(Host)
+              mapping.uri: cs-uri-stem
+              mapping.query: cs-uri-query
+              mapping.status: sc-status
+              mapping.referer: cs(Referer)
+              mapping.user_agent: cs(User-Agent)
+              mapping.protocol: cs-protocol
+              mapping.http_version: cs-protocol-version
+              mapping.tls_version: ssl-protocol
+              mapping.edge_location: x-edge-location
+              mapping.edge_result: x-edge-result-type
+              mapping.request_id: x-edge-request-id
+              mapping.bytes_sent: sc-bytes
+              mapping.time_taken: time-taken
+          Columns:
+            - { Name: log_date, Type: string }
+            - { Name: log_time, Type: string }
+            - { Name: client_ip, Type: string }
+            - { Name: country, Type: string }
+            - { Name: method, Type: string }
+            - { Name: host, Type: string }
+            - { Name: uri, Type: string }
+            - { Name: query, Type: string }
+            - { Name: status, Type: string }
+            - { Name: referer, Type: string }
+            - { Name: user_agent, Type: string }
+            - { Name: protocol, Type: string }
+            - { Name: http_version, Type: string }
+            - { Name: tls_version, Type: string }
+            - { Name: edge_location, Type: string }
+            - { Name: edge_result, Type: string }
+            - { Name: request_id, Type: string }
+            - { Name: bytes_sent, Type: string }
+            - { Name: time_taken, Type: string }
+
+  TopPagesQuery:
+    Type: AWS::Athena::NamedQuery
+    Properties:
+      Name: Top pages (last 7 days)
+      Description: Most requested paths that succeeded
+      WorkGroup: !Ref AthenaWorkGroup
+      Database: !Ref LogDatabase
+      QueryString: |
+        SELECT uri, count(*) AS hits, count(DISTINCT client_ip) AS visitors
+        FROM cloudfront_access
+        WHERE date(log_date) >= current_date - INTERVAL '7' DAY
+          AND year IN (cast(year(current_date) AS varchar),
+                       cast(year(current_date - INTERVAL '7' DAY) AS varchar))
+          AND status IN ('200', '304')
+        GROUP BY uri
+        ORDER BY hits DESC
+        LIMIT 25;
+
+  ScannerProbesQuery:
+    Type: AWS::Athena::NamedQuery
+    Properties:
+      Name: Scanner probes (last 7 days)
+      Description: Requests for paths that don't exist, the usual sign of automated scanners. Extensionless paths (e.g. /.git/HEAD) get a 301 from the directory-index function, so those count too, except the real /game redirect.
+      WorkGroup: !Ref AthenaWorkGroup
+      Database: !Ref LogDatabase
+      QueryString: |
+        SELECT uri, status, count(*) AS hits, count(DISTINCT client_ip) AS sources,
+               array_agg(DISTINCT country) AS countries
+        FROM cloudfront_access
+        WHERE date(log_date) >= current_date - INTERVAL '7' DAY
+          AND year IN (cast(year(current_date) AS varchar),
+                       cast(year(current_date - INTERVAL '7' DAY) AS varchar))
+          AND (status IN ('403', '404')
+               OR (status = '301' AND edge_result = 'FunctionGeneratedResponse' AND uri <> '/game'))
+        GROUP BY uri, status
+        ORDER BY hits DESC
+        LIMIT 50;
+
+  TrafficByDayQuery:
+    Type: AWS::Athena::NamedQuery
+    Properties:
+      Name: Traffic by day and country
+      Description: Requests and distinct visitors per day and country this month
+      WorkGroup: !Ref AthenaWorkGroup
+      Database: !Ref LogDatabase
+      QueryString: |
+        SELECT log_date, country, count(*) AS requests, count(DISTINCT client_ip) AS visitors
+        FROM cloudfront_access
+        WHERE year = cast(year(current_date) AS varchar)
+          AND month = lpad(cast(month(current_date) AS varchar), 2, '0')
+        GROUP BY log_date, country
+        ORDER BY log_date DESC, requests DESC;
+
 Outputs:
   LogBucketName:
     Value: !Ref LogBucket
+  AthenaWorkGroup:
+    Value: !Ref AthenaWorkGroup
+  AthenaResultsBucketName:
+    Value: !Ref AthenaResultsBucket

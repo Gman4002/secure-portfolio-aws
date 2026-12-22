@@ -46,10 +46,18 @@ Parameters:
     Default: ""
     AllowedPattern: "^(arn:aws:acm:us-east-1:[0-9]{12}:certificate/[a-f0-9-]+)?$"
     Description: ACM certificate in us-east-1 covering CustomDomain and www.CustomDomain (see certificate.yaml).
+  WebAclArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^(arn:aws:wafv2:us-east-1:[0-9]{12}:global/webacl/.+)?$"
+    Description: >-
+      Optional AWS WAF web ACL (scope CLOUDFRONT) from waf.yaml. Required while the distribution is on a
+      CloudFront flat-rate plan: pass it on every stack update, or the update tries to detach it.
 
 Conditions:
   CreateOidcProvider: !Equals [!Ref ExistingOidcProviderArn, ""]
   HasCustomDomain: !Not [!Equals [!Ref CustomDomain, ""]]
+  HasWebAcl: !Not [!Equals [!Ref WebAclArn, ""]]
 
 Resources:
   SiteBucket:
@@ -212,6 +220,7 @@ Resources:
             SslSupportMethod: sni-only
             MinimumProtocolVersion: TLSv1.2_2021
           - CloudFrontDefaultCertificate: true
+        WebACLId: !If [HasWebAcl, !Ref WebAclArn, !Ref AWS::NoValue]
         Comment: Portfolio site
         DefaultRootObject: index.html
         HttpVersion: http2and3

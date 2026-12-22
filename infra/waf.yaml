@@ -1,0 +1,98 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AWS WAF web ACL for the portfolio's CloudFront distribution (site.yaml). Not deployed: kept ready for
+  the CloudFront flat-rate Free plan, which would cover its cost (max 5 rules). On pay-as-you-go it
+  costs more than this static site's threat model justifies. Must be deployed in us-east-1: web ACLs
+  for CloudFront (scope CLOUDFRONT) only exist there.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    arch: "viewer -> CloudFront -> this web ACL (rate limit, probe block) -> cache / S3 origin"
+    must:
+      - "stack region is us-east-1"
+      - "at most 5 rules, no rule groups (Free plan limits)"
+      - "the web ACL stays attached while the plan is active; pass its ARN to site.yaml as WebAclArn"
+    ref: ["README.md", "site.yaml"]
+
+Parameters:
+  RateLimit:
+    Type: Number
+    Default: 300
+    MinValue: 10
+    MaxValue: 2000000000
+    Description: >-
+      Requests one IP may make in 5 minutes before it is blocked. A full page load is about 15
+      requests, so 300 is generous for people and still stops floods.
+
+Resources:
+  WebAcl:
+    Type: AWS::WAFv2::WebACL
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: "bound per-IP request volume (cost guard) and drop scanner probes for paths the site never has"
+        must: ["DefaultAction stays Allow: the site is public"]
+    Properties:
+      Name: !Sub "${AWS::StackName}-cloudfront"
+      Description: Rate limit and scanner probe block for the portfolio site
+      Scope: CLOUDFRONT
+      DefaultAction:
+        Allow: {}
+      VisibilityConfig:
+        CloudWatchMetricsEnabled: true
+        MetricName: !Sub "${AWS::StackName}-webacl"
+        SampledRequestsEnabled: true
+      Rules:
+        - Name: RateLimitPerIp
+          Priority: 0
+          Action:
+            Block: {}
+          Statement:
+            RateBasedStatement:
+              AggregateKeyType: IP
+              Limit: !Ref RateLimit
+              EvaluationWindowSec: 300
+          VisibilityConfig:
+            CloudWatchMetricsEnabled: true
+            MetricName: RateLimitPerIp
+            SampledRequestsEnabled: true
+
+        - Name: BlockScannerProbes
+          Priority: 1
+          Action:
+            Block: {}
+          Statement:
+            OrStatement:
+              Statements:
+                # Hidden folders and files (/.git/HEAD, /.env, /.aws/credentials, ...). The site has none.
+                - ByteMatchStatement:
+                    FieldToMatch: { UriPath: {} }
+                    PositionalConstraint: STARTS_WITH
+                    SearchString: "/."
+                    TextTransformations: [{ Priority: 0, Type: NONE }]
+                # Anything PHP or WordPress. The site is plain HTML.
+                - ByteMatchStatement:
+                    FieldToMatch: { UriPath: {} }
+                    PositionalConstraint: CONTAINS
+                    SearchString: ".php"
+                    TextTransformations: [{ Priority: 0, Type: LOWERCASE }]
+                - ByteMatchStatement:
+                    FieldToMatch: { UriPath: {} }
+                    PositionalConstraint: STARTS_WITH
+                    SearchString: "/wp-"
+                    TextTransformations: [{ Priority: 0, Type: LOWERCASE }]
+                # Path traversal attempts.
+                - ByteMatchStatement:
+                    FieldToMatch: { UriPath: {} }
+                    PositionalConstraint: CONTAINS
+                    SearchString: "../"
+                    TextTransformations: [{ Priority: 0, Type: URL_DECODE }]
+          VisibilityConfig:
+            CloudWatchMetricsEnabled: true
+            MetricName: BlockScannerProbes
+            SampledRequestsEnabled: true
+
+Outputs:
+  WebAclArn:
+    Value: !GetAtt WebAcl.Arn
