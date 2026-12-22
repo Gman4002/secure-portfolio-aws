@@ -1,0 +1,146 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Access logs for the portfolio's CloudFront distribution (site.yaml), using CloudFront standard
+  logging v2 (CloudWatch Logs vended delivery) into a private, encrypted S3 bucket that deletes
+  logs after a set number of days. Must be deployed in us-east-1: CloudFront log delivery
+  resources only exist there.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    arch: "CloudFront -> CloudWatch Logs delivery source (ACCESS_LOGS) -> delivery -> private S3 bucket (JSON, Hive-style partitions for Athena)"
+    must:
+      - "stack region is us-east-1"
+      - "log bucket never public; only log delivery for this account's delivery sources may write"
+      - "logs hold visitor IPs (personal data): keep the expiry rule"
+    ref: ["README.md", "site.yaml"]
+
+Parameters:
+  DistributionId:
+    Type: String
+    Default: E1MKW0CGPAT4CF
+    AllowedPattern: "^[A-Z0-9]+$"
+    Description: ID of the CloudFront distribution created by site.yaml (its DistributionId output).
+  RetentionDays:
+    Type: Number
+    Default: 90
+    MinValue: 1
+    MaxValue: 365
+    Description: Days to keep access logs before S3 deletes them.
+
+Resources:
+  LogBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: "CloudFront access logs; private, SSE-S3 (log delivery cannot use AWS managed KMS keys), auto-expiring"
+        must: ["all 4 public-access blocks stay true"]
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireLogs
+            Status: Enabled
+            ExpirationInDays: !Ref RetentionDays
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+
+  LogBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: "let CloudWatch Logs delivery write logs (SourceAccount + SourceArn = confused-deputy guard); deny any non-TLS access"
+    Properties:
+      Bucket: !Ref LogBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AWSLogsDeliveryWrite
+            Effect: Allow
+            Principal:
+              Service: delivery.logs.amazonaws.com
+            Action: s3:PutObject
+            Resource: !Sub "${LogBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                s3:x-amz-acl: bucket-owner-full-control
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:delivery-source:*"
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt LogBucket.Arn
+              - !Sub "${LogBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  LogDeliverySource:
+    Type: AWS::Logs::DeliverySource
+    Properties:
+      Name: !Sub "${AWS::StackName}-cloudfront"
+      LogType: ACCESS_LOGS
+      ResourceArn: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${DistributionId}"
+
+  LogDeliveryDestination:
+    Type: AWS::Logs::DeliveryDestination
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: "JSON, not Parquet: S3 delivery is free, Parquet conversion is billed. Format cannot be changed later (replace the delivery)"
+    Properties:
+      Name: !Sub "${AWS::StackName}-s3"
+      DestinationResourceArn: !GetAtt LogBucket.Arn
+      OutputFormat: json
+
+  LogDelivery:
+    Type: AWS::Logs::Delivery
+    DependsOn: LogBucketPolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: "only the fields needed for traffic and scanner analysis (no cookies; the site sets none anyway)"
+    Properties:
+      DeliverySourceName: !Ref LogDeliverySource
+      DeliveryDestinationArn: !GetAtt LogDeliveryDestination.Arn
+      S3EnableHiveCompatiblePath: true
+      S3SuffixPath: "{DistributionId}/{yyyy}/{MM}/{dd}/{HH}"
+      RecordFields:
+        - date
+        - time
+        - c-ip
+        - c-country
+        - cs-method
+        - cs(Host)
+        - cs-uri-stem
+        - cs-uri-query
+        - sc-status
+        - cs(Referer)
+        - cs(User-Agent)
+        - cs-protocol
+        - cs-protocol-version
+        - ssl-protocol
+        - x-edge-location
+        - x-edge-result-type
+        - x-edge-request-id
+        - sc-bytes
+        - time-taken
+
+Outputs:
+  LogBucketName:
+    Value: !Ref LogBucket

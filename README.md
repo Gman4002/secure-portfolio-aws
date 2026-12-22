@@ -27,6 +27,9 @@ GitHub Actions --(OIDC, short-lived credentials)--> deploy role --> S3 upload + 
 - **Custom domain.** `gianlucadecristofaro.com` uses a free, auto-renewing AWS Certificate Manager certificate
   ([`infra/certificate.yaml`](infra/certificate.yaml), us-east-1, TLS 1.2+). The domain is registered at Cloudflare, whose DNS
   points it at CloudFront (DNS only, not proxied).
+- **Access logs.** CloudFront request logs (standard logging v2) go to a private, encrypted S3 bucket
+  ([`infra/logging.yaml`](infra/logging.yaml), us-east-1). Only needed fields are kept (no cookies), logs
+  are filed by date for Athena, and S3 deletes them after 90 days because they contain visitor IPs.
 
 A second copy runs on Azure Static Web Apps ([`infra/azure/site.bicep`](infra/azure/site.bicep)) with the same
 headers from [`staticwebapp.config.json`](staticwebapp.config.json), deployed the same way through a managed
@@ -44,6 +47,7 @@ identity with OIDC. It was the interim host while the AWS account was being veri
 | `scripts/stage-site.sh` | Copies only the public files into `_site/` for publishing |
 | `infra/site.yaml` | AWS: S3, CloudFront, security headers, OIDC deploy role (CloudFormation) |
 | `infra/certificate.yaml` | AWS: TLS certificate for the custom domain (CloudFormation, us-east-1) |
+| `infra/logging.yaml` | AWS: CloudFront access logs to a private S3 bucket (CloudFormation, us-east-1) |
 | `infra/azure/site.bicep` | Azure: Static Web App and OIDC deploy identity (Bicep) |
 | `.github/workflows/` | Deploy on every push to `main` (AWS and Azure) |
 
